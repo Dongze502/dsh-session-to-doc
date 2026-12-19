@@ -24,17 +24,47 @@ window.__ModuleLoader__.load({
     // restores the default. Numbers here must stay in sync with the CSS
     // defaults used by S.panel (the smoke test checks both paths).
     const PANEL_SIZE_KEY = 'dsh-session-to-doc:panel-size'
+    const FONT_SIZE_KEY = 'dsh-session-to-doc:font-size'
+    const CLIENT_VERSION = '0.2.5'
     const PANEL_MIN_WIDTH = 320
     const PANEL_MIN_HEIGHT = 220
+    const FONT_MIN = 10
+    const FONT_MAX = 22
+    const FONT_DEFAULT = 12
     /**
-     * The overlay keeps a thin 8px gutter. The default size uses the same
-     * viewport arithmetic so that on a small window (for example a 1280x720
-     * screen at 150% scale, which leaves ~863x453 CSS pixels) the panel opens
-     * almost full-window instead of stopping at a medium fixed size.
+     * The panel opens as a near-fullscreen reader: the overlay keeps a 4px
+     * gutter and the panel is the viewport minus an 8px gutter. On a small
+     * window (for example a 1280x720 screen at 150% scale, which leaves
+     * ~863x453 CSS pixels) that is ~855x445 instead of the old ~794x405
+     * medium-sized dialog; combined with the tighter padding and the font
+     * size control (A- / A+) it puts several more lines on screen at once.
      */
-    const PANEL_VIEWPORT_GUTTER = 16
-    const DEFAULT_PANEL_WIDTH = 'min(1040px, calc(100vw - 16px))'
-    const DEFAULT_PANEL_HEIGHT = 'min(900px, calc(100vh - 16px))'
+    const PANEL_VIEWPORT_GUTTER = 8
+    const DEFAULT_PANEL_WIDTH = 'calc(100vw - 8px)'
+    const DEFAULT_PANEL_HEIGHT = 'calc(100vh - 8px)'
+
+    function clampFontSize(value) {
+      const n = Number(value)
+      if (!Number.isFinite(n)) return FONT_DEFAULT
+      return Math.min(FONT_MAX, Math.max(FONT_MIN, Math.round(n)))
+    }
+
+    function loadFontSize() {
+      try {
+        const raw = window.localStorage.getItem(FONT_SIZE_KEY)
+        return raw === null ? FONT_DEFAULT : clampFontSize(raw)
+      } catch {
+        return FONT_DEFAULT
+      }
+    }
+
+    function saveFontSize(value) {
+      try {
+        window.localStorage.setItem(FONT_SIZE_KEY, String(value))
+      } catch {
+        // Storage unavailable: the size still applies for this open panel.
+      }
+    }
 
     /** Clamp a pixel size so it always fits inside the current window. */
     function clampPanelSize(width, height) {
@@ -167,7 +197,7 @@ window.__ModuleLoader__.load({
         alignItems: 'center',
         justifyContent: 'center',
         boxSizing: 'border-box',
-        padding: '8px',
+        padding: '4px',
         overflow: 'auto',
         zIndex: 1000,
       },
@@ -182,7 +212,7 @@ window.__ModuleLoader__.load({
         margin: 'auto',
         display: 'flex',
         flexDirection: 'column',
-        borderRadius: '12px',
+        borderRadius: '10px',
         background: 'var(--dsw-alias-bg-module-platform)',
         color: 'var(--dsw-alias-label-primary)',
         boxShadow: '0 12px 40px rgba(0, 0, 0, 0.28)',
@@ -191,20 +221,46 @@ window.__ModuleLoader__.load({
       header: {
         display: 'flex',
         alignItems: 'center',
-        gap: '8px',
-        padding: '10px 14px',
+        flexWrap: 'wrap',
+        gap: '6px',
+        padding: '6px 10px',
         borderBottom: '1px solid var(--dsw-alias-border-l2)',
       },
-      title: { flex: '1', fontSize: '14px', fontWeight: 600 },
+      title: {
+        flex: '1 1 auto',
+        minWidth: '96px',
+        fontSize: '13.5px',
+        fontWeight: 600,
+        whiteSpace: 'nowrap',
+      },
+      version: {
+        marginLeft: '4px',
+        fontSize: '10.5px',
+        fontWeight: 400,
+        color: 'var(--dsw-alias-label-tertiary)',
+      },
+      fontGroup: {
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: '2px',
+        whiteSpace: 'nowrap',
+      },
+      fontValue: {
+        minWidth: '34px',
+        textAlign: 'center',
+        fontSize: '11px',
+        color: 'var(--dsw-alias-label-secondary)',
+      },
       action: {
-        height: '28px',
-        padding: '0 10px',
+        height: '26px',
+        padding: '0 8px',
         borderRadius: '8px',
         border: '1px solid var(--dsw-alias-border-l2)',
         background: 'transparent',
         color: 'var(--dsw-alias-label-primary)',
         fontSize: '12px',
         cursor: 'pointer',
+        whiteSpace: 'nowrap',
       },
       /** Scroll host: must be allowed to shrink below its content, or the panel clips instead. */
       content: {
@@ -218,7 +274,7 @@ window.__ModuleLoader__.load({
       },
       body: {
         margin: 0,
-        padding: '16px',
+        padding: '10px 12px',
         flex: '1 1 auto',
         minHeight: 0,
         overflow: 'auto',
@@ -229,15 +285,38 @@ window.__ModuleLoader__.load({
         wordBreak: 'break-word',
         fontFamily:
           'ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace',
-        fontSize: '12.5px',
-        lineHeight: 1.6,
+        fontSize: FONT_DEFAULT + 'px',
+        lineHeight: 1.45,
       },
       hint: {
         flex: 'none',
-        padding: '8px 14px',
-        fontSize: '12px',
+        padding: '4px 10px',
+        fontSize: '11px',
         color: 'var(--dsw-alias-label-tertiary)',
         borderTop: '1px solid var(--dsw-alias-border-l2)',
+      },
+      footer: {
+        flex: 'none',
+        display: 'flex',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: '4px 12px',
+        padding: '4px 24px 4px 10px',
+        fontSize: '11px',
+        color: 'var(--dsw-alias-label-tertiary)',
+        borderTop: '1px solid var(--dsw-alias-border-l2)',
+      },
+      footerNote: {
+        flex: '1 1 120px',
+        minWidth: 0,
+        overflow: 'hidden',
+        textOverflow: 'ellipsis',
+        whiteSpace: 'nowrap',
+      },
+      resizeHelp: {
+        flex: 'none',
+        whiteSpace: 'nowrap',
       },
       resizeRight: {
         position: 'absolute',
@@ -303,6 +382,30 @@ window.__ModuleLoader__.load({
       const [doc, setDoc] = React.useState(null)
       const [error, setError] = React.useState(null)
       const [copied, setCopied] = React.useState(false)
+      const [fontSize, setFontSize] = React.useState(loadFontSize())
+      const panelRef = React.useRef(null)
+
+      const changeFont = (delta) => {
+        const next = clampFontSize(fontSize + delta)
+        setFontSize(next)
+        saveFontSize(next)
+      }
+
+      /** Header button and corner double-click: back to the built-in size and font. */
+      const restoreDefaults = () => {
+        clearPanelSize()
+        try {
+          window.localStorage.removeItem(FONT_SIZE_KEY)
+        } catch {
+          // Ignore storage failures; the reset below still applies to this panel.
+        }
+        setFontSize(FONT_DEFAULT)
+        const panel = panelRef.current
+        if (panel !== null && panel !== undefined) {
+          panel.style.width = DEFAULT_PANEL_WIDTH
+          panel.style.height = DEFAULT_PANEL_HEIGHT
+        }
+      }
 
       React.useEffect(() => {
         if (!props.open || props.promise === null) return undefined
@@ -340,11 +443,65 @@ window.__ModuleLoader__.load({
         { style: S.overlay, role: 'dialog', 'aria-modal': 'true' },
         h(
           'div',
-          { style: panelStyle, 'data-std-panel': 'true' },
+          {
+            style: panelStyle,
+            ref: panelRef,
+            'data-std-panel': 'true',
+            'data-std-version': CLIENT_VERSION,
+          },
           h(
             'div',
             { style: S.header },
-            h('div', { style: S.title }, '会话整理结果'),
+            h(
+              'div',
+              { style: S.title },
+              '会话整理结果',
+              h('span', { style: S.version }, 'v' + CLIENT_VERSION),
+            ),
+            h(
+              'span',
+              { style: S.fontGroup, 'data-std-font-group': 'true' },
+              h(
+                'button',
+                {
+                  type: 'button',
+                  style: S.action,
+                  title: '缩小正文字号（显示更多字）',
+                  'aria-label': '缩小正文字号',
+                  'data-std-font': 'decrease',
+                  onClick: () => changeFont(-1),
+                },
+                'A−',
+              ),
+              h(
+                'span',
+                { style: S.fontValue, 'data-std-font-value': 'true' },
+                fontSize + 'px',
+              ),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  style: S.action,
+                  title: '放大正文字号（看得更清楚）',
+                  'aria-label': '放大正文字号',
+                  'data-std-font': 'increase',
+                  onClick: () => changeFont(1),
+                },
+                'A+',
+              ),
+            ),
+            h(
+              'button',
+              {
+                type: 'button',
+                style: S.action,
+                title: '恢复默认窗口大小和正文字号',
+                'data-std-reset': 'true',
+                onClick: restoreDefaults,
+              },
+              '恢复默认',
+            ),
             h(
               'button',
               {
@@ -368,9 +525,25 @@ window.__ModuleLoader__.load({
               : h(
                   'div',
                   { style: S.content },
-                  h('pre', { style: S.body }, markdown),
-                  notes.length > 0 ? h('div', { style: S.hint }, notes.join('；')) : null,
+                  h(
+                    'pre',
+                    {
+                      style: Object.assign({}, S.body, { fontSize: fontSize + 'px' }),
+                      'data-std-body': 'true',
+                    },
+                    markdown,
+                  ),
                 ),
+          h(
+            'div',
+            { style: S.footer },
+            h(
+              'span',
+              { style: S.footerNote, title: notes.join('；') || undefined, 'data-std-notes': 'true' },
+              notes.length > 0 ? notes.join('；') : '',
+            ),
+            h('span', { style: S.resizeHelp }, '拖动边缘或右下角调整窗口 · 双击右下角恢复默认'),
+          ),
           h('div', {
             style: S.resizeRight,
             'data-std-resize': 'right',
@@ -390,7 +563,15 @@ window.__ModuleLoader__.load({
               'data-std-resize': 'corner',
               title: '拖动调整窗口大小，双击恢复默认',
               onPointerDown: (event) => beginPanelResize('both', event),
-              onDoubleClick: resetPanelSize,
+              onDoubleClick: (event) => {
+                resetPanelSize(event)
+                try {
+                  window.localStorage.removeItem(FONT_SIZE_KEY)
+                } catch {
+                  // ignore storage failures
+                }
+                setFontSize(FONT_DEFAULT)
+              },
             },
             h(
               'svg',

@@ -23,7 +23,13 @@ assert.ok(registered, 'client module must call __ModuleLoader__.load')
 assert.equal(registered.id, 'dsh-session-to-doc')
 
 const h = (type, props, ...children) => ({ type, props, children })
-const React = { createElement: h, Fragment: Symbol('Fragment'), useState: () => [null, () => {}], useEffect: () => {} }
+const React = {
+  createElement: h,
+  Fragment: Symbol('Fragment'),
+  useState: () => [null, () => {}],
+  useRef: () => ({ current: null }),
+  useEffect: () => {},
+}
 
 const slotsCalls = []
 const ctx = {
@@ -93,6 +99,7 @@ const React2 = {
     return override === undefined ? [initial, () => {}] : override
   },
   useEffect: () => {},
+  useRef: (initial) => ({ current: initial ?? null }),
 }
 
 let registered2 = null
@@ -186,8 +193,36 @@ assert.ok(
 const panelNode = nodes.find((node) => node.props && node.props['data-std-panel'] === 'true')
 assert.ok(panelNode, 'the result panel must be marked with data-std-panel')
 assert.equal(panelNode.props.style.position, 'relative', 'resize handles need a positioned panel')
-assert.equal(panelNode.props.style.width, 'min(1040px, calc(100vw - 16px))', 'default panel width should fill a small window')
-assert.equal(panelNode.props.style.height, 'min(900px, calc(100vh - 16px))', 'default panel height should fill a small window')
+assert.equal(panelNode.props.style.width, 'calc(100vw - 8px)', 'default panel width should fill the window')
+assert.equal(panelNode.props.style.height, 'calc(100vh - 8px)', 'default panel height should fill the window')
+assert.equal(panelNode.props['data-std-version'], '0.2.5', 'panel exposes the client version for verification')
+
+// --- reader comfort: visible version, font controls, footer hint ---------------
+const bodyNode = nodes.find((node) => node.props && node.props['data-std-body'] === 'true')
+assert.ok(bodyNode, 'document body must be marked with data-std-body')
+assert.equal(bodyNode.props.style.fontSize, '12px', 'default body font size is 12px')
+assert.equal(bodyNode.props.style.lineHeight, 1.45, 'line height is tightened to show more lines')
+const fontDown = nodes.find((node) => node.props && node.props['data-std-font'] === 'decrease')
+const fontUp = nodes.find((node) => node.props && node.props['data-std-font'] === 'increase')
+const fontValue = nodes.find((node) => node.props && node.props['data-std-font-value'] === 'true')
+const resetButton = nodes.find((node) => node.props && node.props['data-std-reset'] === 'true')
+assert.ok(fontDown && fontUp && fontValue && resetButton, 'font controls and reset button must exist')
+assert.equal(fontValue.children[0], '12px')
+fontUp.props.onClick()
+assert.equal(store2.get('dsh-session-to-doc:font-size'), '13', 'A+ persists the next font size')
+assert.ok(
+  nodes.some(
+    (node) =>
+      Array.isArray(node.children) &&
+      node.children.some(
+        (child) => typeof child === 'string' && child.includes('拖动边缘或右下角调整窗口'),
+      ),
+  ),
+  'footer explains that the panel can be resized',
+)
+resetButton.props.onClick()
+assert.equal(store2.has('dsh-session-to-doc:font-size'), false, 'reset restores the default font size')
+assert.equal(store2.has('dsh-session-to-doc:panel-size'), false, 'reset clears the saved panel size')
 assert.equal(panelNode.props.style.maxWidth, '100%')
 assert.equal(panelNode.props.style.maxHeight, '100%')
 assert.equal(panelNode.props.style.minWidth, '320px')
@@ -236,8 +271,8 @@ window2.dispatch('pointermove', { clientX: 250, clientY: 180 })
 assert.equal(cornerPanel.style.width, '750px')
 assert.equal(cornerPanel.style.height, '580px')
 window2.dispatch('pointermove', { clientX: 5000, clientY: 5000 })
-assert.equal(cornerPanel.style.width, '1184px', 'width must clamp to viewport - overlay padding')
-assert.equal(cornerPanel.style.height, '784px', 'height must clamp to viewport - overlay padding')
+assert.equal(cornerPanel.style.width, '1192px', 'width must clamp to viewport - gutter')
+assert.equal(cornerPanel.style.height, '792px', 'height must clamp to viewport - gutter')
 window2.dispatch('pointermove', { clientX: -5000, clientY: -5000 })
 assert.equal(cornerPanel.style.width, '320px', 'width must not drop below its minimum')
 assert.equal(cornerPanel.style.height, '220px', 'height must not drop below its minimum')
@@ -290,6 +325,7 @@ const React3 = {
   Fragment: React.Fragment,
   useState: (initial) => sequence3[cursor3++] ?? [initial, noop],
   useEffect: () => {},
+  useRef: (initial) => ({ current: initial ?? null }),
 }
 const plugin3 = registered3.factory((name) => {
   if (name === 'react') return React3
@@ -332,8 +368,8 @@ assert.equal(panels3[0].props.style.height, '500px', 'saved height must be resto
 assert.ok(corner3, 'corner handle must be present in the saved-size render')
 const resetPanel = { style: { width: '700px', height: '500px' } }
 corner3.props.onDoubleClick({ currentTarget: { parentElement: resetPanel } })
-assert.equal(resetPanel.style.width, 'min(1040px, calc(100vw - 16px))')
-assert.equal(resetPanel.style.height, 'min(900px, calc(100vh - 16px))')
+assert.equal(resetPanel.style.width, 'calc(100vw - 8px)')
+assert.equal(resetPanel.style.height, 'calc(100vh - 8px)')
 assert.equal(store3.has('dsh-session-to-doc:panel-size'), false, 'double-click clears the saved size')
 
 console.log('client half smoke test: OK')
