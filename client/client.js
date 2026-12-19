@@ -26,10 +26,15 @@ window.__ModuleLoader__.load({
     const PANEL_SIZE_KEY = 'dsh-session-to-doc:panel-size'
     const PANEL_MIN_WIDTH = 320
     const PANEL_MIN_HEIGHT = 220
-    /** Overlay padding (24px each side) is not available to the panel. */
-    const PANEL_VIEWPORT_GUTTER = 48
-    const DEFAULT_PANEL_WIDTH = 'min(1040px, 100%)'
-    const DEFAULT_PANEL_HEIGHT = 'min(84vh, 880px)'
+    /**
+     * The overlay keeps a thin 8px gutter. The default size uses the same
+     * viewport arithmetic so that on a small window (for example a 1280x720
+     * screen at 150% scale, which leaves ~863x453 CSS pixels) the panel opens
+     * almost full-window instead of stopping at a medium fixed size.
+     */
+    const PANEL_VIEWPORT_GUTTER = 16
+    const DEFAULT_PANEL_WIDTH = 'min(1040px, calc(100vw - 16px))'
+    const DEFAULT_PANEL_HEIGHT = 'min(900px, calc(100vh - 16px))'
 
     /** Clamp a pixel size so it always fits inside the current window. */
     function clampPanelSize(width, height) {
@@ -162,7 +167,7 @@ window.__ModuleLoader__.load({
         alignItems: 'center',
         justifyContent: 'center',
         boxSizing: 'border-box',
-        padding: '24px',
+        padding: '8px',
         overflow: 'auto',
         zIndex: 1000,
       },
@@ -187,7 +192,7 @@ window.__ModuleLoader__.load({
         display: 'flex',
         alignItems: 'center',
         gap: '8px',
-        padding: '12px 16px',
+        padding: '10px 14px',
         borderBottom: '1px solid var(--dsw-alias-border-l2)',
       },
       title: { flex: '1', fontSize: '14px', fontWeight: 600 },
@@ -229,7 +234,7 @@ window.__ModuleLoader__.load({
       },
       hint: {
         flex: 'none',
-        padding: '12px 16px',
+        padding: '8px 14px',
         fontSize: '12px',
         color: 'var(--dsw-alias-label-tertiary)',
         borderTop: '1px solid var(--dsw-alias-border-l2)',

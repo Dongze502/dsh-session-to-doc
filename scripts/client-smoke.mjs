@@ -186,8 +186,8 @@ assert.ok(
 const panelNode = nodes.find((node) => node.props && node.props['data-std-panel'] === 'true')
 assert.ok(panelNode, 'the result panel must be marked with data-std-panel')
 assert.equal(panelNode.props.style.position, 'relative', 'resize handles need a positioned panel')
-assert.equal(panelNode.props.style.width, 'min(1040px, 100%)', 'default panel width should be generous')
-assert.equal(panelNode.props.style.height, 'min(84vh, 880px)', 'default panel height should be generous')
+assert.equal(panelNode.props.style.width, 'min(1040px, calc(100vw - 16px))', 'default panel width should fill a small window')
+assert.equal(panelNode.props.style.height, 'min(900px, calc(100vh - 16px))', 'default panel height should fill a small window')
 assert.equal(panelNode.props.style.maxWidth, '100%')
 assert.equal(panelNode.props.style.maxHeight, '100%')
 assert.equal(panelNode.props.style.minWidth, '320px')
@@ -223,7 +223,7 @@ const press = (handle, panel, x, y) => {
 }
 
 // Corner drag changes both dimensions, tracks the pointer 1:1, clamps to the
-// viewport (1200x800 -> 1152x752) and to the minimum (320x220), and persists
+// viewport (1200x800 -> 1184x784) and to the minimum (320x220), and persists
 // the last size in localStorage.
 const cornerPanel = {
   style: {},
@@ -236,8 +236,8 @@ window2.dispatch('pointermove', { clientX: 250, clientY: 180 })
 assert.equal(cornerPanel.style.width, '750px')
 assert.equal(cornerPanel.style.height, '580px')
 window2.dispatch('pointermove', { clientX: 5000, clientY: 5000 })
-assert.equal(cornerPanel.style.width, '1152px', 'width must clamp to viewport - overlay padding')
-assert.equal(cornerPanel.style.height, '752px', 'height must clamp to viewport - overlay padding')
+assert.equal(cornerPanel.style.width, '1184px', 'width must clamp to viewport - overlay padding')
+assert.equal(cornerPanel.style.height, '784px', 'height must clamp to viewport - overlay padding')
 window2.dispatch('pointermove', { clientX: -5000, clientY: -5000 })
 assert.equal(cornerPanel.style.width, '320px', 'width must not drop below its minimum')
 assert.equal(cornerPanel.style.height, '220px', 'height must not drop below its minimum')
@@ -332,8 +332,8 @@ assert.equal(panels3[0].props.style.height, '500px', 'saved height must be resto
 assert.ok(corner3, 'corner handle must be present in the saved-size render')
 const resetPanel = { style: { width: '700px', height: '500px' } }
 corner3.props.onDoubleClick({ currentTarget: { parentElement: resetPanel } })
-assert.equal(resetPanel.style.width, 'min(1040px, 100%)')
-assert.equal(resetPanel.style.height, 'min(84vh, 880px)')
+assert.equal(resetPanel.style.width, 'min(1040px, calc(100vw - 16px))')
+assert.equal(resetPanel.style.height, 'min(900px, calc(100vh - 16px))')
 assert.equal(store3.has('dsh-session-to-doc:panel-size'), false, 'double-click clears the saved size')
 
 console.log('client half smoke test: OK')

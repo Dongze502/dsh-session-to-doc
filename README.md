@@ -97,7 +97,7 @@ imported from ...\node_modules\session-to-doc\lib\index.js
 - 工厂通过 `ctx.slots.inject('conversation.composer.dock', () => ctx.slots.register({ name, id: 'dsh-session-to-doc', order: 40, inject: (sessionId) => ({...}) }, ComposerButton))` 挂到输入框下方的 dock；
 - 组件只用 `--dsw-alias-*` 主题 token，不读别的插件的 DOM / 样式。
 - 弹层正文是一个可滚动区域：外壳 `display: flex; flex-direction: column` + `max-height: 100%`，正文容器与 `pre` 都设 `flex: 1 1 auto; min-height: 0; overflow: auto`。少了 `min-height: 0` 时 flex 子项会保持内容高度，超长文档会被弹层裁掉且没有滚动条（只能整体复制）。`scripts/client-smoke.mjs` 里有对应的布局回归断言，故意删掉 `min-height: 0` 会让它失败。
-- 弹层默认就开得够大：宽 `min(1040px, 100%)`、高 `min(84vh, 880px)`，打开即可看到更多正文。想再大可以**拖拽调整**：右边缘调宽度、下边缘调高度、右下角同时调两者（18px 的斜线拖拽柄）；拖到窗口边界或最小尺寸 `320 × 220` 会停住；双击右下角恢复默认大小。
+- 弹层默认就开得够大：宽 `min(1040px, calc(100vw - 16px))`、高 `min(900px, calc(100vh - 16px))`，外层遮罩只留 8px 边，所以在小窗口（例如 1280×720 屏幕开 150% 缩放，CSS 视口只剩约 863×453）里也会**几乎铺满整个窗口**，而不是停在中等尺寸。想再大可以**拖拽调整**：右边缘调宽度、下边缘调高度、右下角同时调两者（18px 的斜线拖拽柄）；拖到窗口边界（视口减 16px）或最小尺寸 `320 × 220` 会停住；双击右下角恢复默认大小。
 - 拖拽用 Pointer Events（`pointermove` / `pointerup` / `pointercancel` 监听在 `window` 上），拖动期间给 `body` 加 `user-select: none` 和对应的 `col-resize` / `row-resize` / `nwse-resize` 光标；调好的尺寸存进 `localStorage` 的 `dsh-session-to-doc:panel-size`，下次打开直接沿用（窗口变小会按视口自动收窄）。这些行为都有 `scripts/client-smoke.mjs` 里的断言覆盖：默认尺寸、三个手柄、1:1 跟随、视口/最小值钳制、保存与恢复、双击复原。
 
 宿主 half 在 `apply()` 里用 `ctx.inject(['webServer'], ...)` 等 Web 服务就绪后注册精确路由 `POST /session-to-doc/generate`，并用 `ctx.effect` 绑定路由的 disposer（卸载时可再次注册，不会撞 “duplicate exact route”）。
