@@ -13,6 +13,36 @@ window.__ModuleLoader__.load({
     const React = require('react')
     const h = React.createElement
 
+    // React DOM comes from the same shared module table. The panel must be
+    // portalled to <body>: this plugin renders inside the composer dock, whose
+    // ancestors create a containing block / clip for fixed-position children
+    // (a `position: fixed` overlay was trapped inside the composer row and cut
+    // off at the bottom of the window instead of covering it).
+    let reactDom = null
+    try {
+      reactDom = require('react-dom')
+    } catch {
+      reactDom = null
+    }
+
+    function createBodyPortal(content) {
+      const portal =
+        reactDom !== null
+          ? reactDom.createPortal ?? (reactDom.default ? reactDom.default.createPortal : undefined)
+          : undefined
+      const doc = typeof window !== 'undefined' ? window.document : undefined
+      if (
+        typeof portal === 'function' &&
+        doc !== undefined &&
+        doc !== null &&
+        doc.body !== null &&
+        doc.body !== undefined
+      ) {
+        return portal(content, doc.body)
+      }
+      return content
+    }
+
     /** Endpoint registered by the host half. */
     const ENDPOINT = '/session-to-doc/generate'
 
@@ -25,7 +55,7 @@ window.__ModuleLoader__.load({
     // defaults used by S.panel (the smoke test checks both paths).
     const PANEL_SIZE_KEY = 'dsh-session-to-doc:panel-size'
     const FONT_SIZE_KEY = 'dsh-session-to-doc:font-size'
-    const CLIENT_VERSION = '0.2.5'
+    const CLIENT_VERSION = '0.2.6'
     const PANEL_MIN_WIDTH = 320
     const PANEL_MIN_HEIGHT = 220
     const FONT_MIN = 10
@@ -438,7 +468,7 @@ window.__ModuleLoader__.load({
               height: savedSize.height + 'px',
             })
 
-      return h(
+      const overlay = h(
         'div',
         { style: S.overlay, role: 'dialog', 'aria-modal': 'true' },
         h(
@@ -593,6 +623,8 @@ window.__ModuleLoader__.load({
           ),
         ),
       )
+      // The dialog lives at the top of <body>, outside the composer dock.
+      return createBodyPortal(overlay)
     }
 
     function ComposerButton(props) {

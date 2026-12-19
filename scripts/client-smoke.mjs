@@ -30,6 +30,10 @@ const React = {
   useRef: () => ({ current: null }),
   useEffect: () => {},
 }
+// Mirror ReactDOM.createPortal: keep the element tree and remember the target.
+const ReactDOM = {
+  createPortal: (node, container) => ({ ...node, __portalContainer: container }),
+}
 
 const slotsCalls = []
 const ctx = {
@@ -49,6 +53,7 @@ const ctx = {
 
 const plugin = registered.factory((name) => {
   if (name === 'react') return React
+  if (name === 'react-dom') return ReactDOM
   throw new Error(`unexpected require(${name})`)
 })
 
@@ -129,6 +134,7 @@ const window2 = {
 new Function('window', source)(window2)
 const plugin2 = registered2.factory((name) => {
   if (name === 'react') return React2
+  if (name === 'react-dom') return ReactDOM
   throw new Error(`unexpected require(${name})`)
 })
 const slots2 = []
@@ -146,12 +152,14 @@ const panel = slots2[0].factory().Component({ generate: () => Promise.resolve(LO
 
 const styles = []
 const nodes = []
+const portalContainers = []
 const walk = (node) => {
   if (node === null || typeof node !== 'object') return
   if (Array.isArray(node)) {
     node.forEach(walk)
     return
   }
+  if (node.__portalContainer !== undefined) portalContainers.push(node.__portalContainer)
   if (typeof node.type === 'function') {
     walk(node.type(node.props ?? {}))
     return
@@ -164,6 +172,13 @@ const walk = (node) => {
 }
 walk(panel)
 
+// Regression: the composer dock establishes a containing block / clip for
+// fixed-position descendants, so the dialog must be portalled to <body>.
+assert.ok(portalContainers.length > 0, 'the result panel must be rendered through a portal')
+assert.ok(
+  portalContainers.every((container) => container === window2.document.body),
+  'the result panel portal must target document.body, not the composer dock',
+)
 assert.ok(
   styles.some((style) => style.position === 'fixed' && style.overflow === 'auto'),
   'overlay must scroll when the panel is taller than the viewport',
@@ -195,7 +210,7 @@ assert.ok(panelNode, 'the result panel must be marked with data-std-panel')
 assert.equal(panelNode.props.style.position, 'relative', 'resize handles need a positioned panel')
 assert.equal(panelNode.props.style.width, 'calc(100vw - 8px)', 'default panel width should fill the window')
 assert.equal(panelNode.props.style.height, 'calc(100vh - 8px)', 'default panel height should fill the window')
-assert.equal(panelNode.props['data-std-version'], '0.2.5', 'panel exposes the client version for verification')
+assert.equal(panelNode.props['data-std-version'], '0.2.6', 'panel exposes the client version for verification')
 
 // --- reader comfort: visible version, font controls, footer hint ---------------
 const bodyNode = nodes.find((node) => node.props && node.props['data-std-body'] === 'true')
@@ -329,6 +344,7 @@ const React3 = {
 }
 const plugin3 = registered3.factory((name) => {
   if (name === 'react') return React3
+  if (name === 'react-dom') return ReactDOM
   throw new Error(`unexpected require(${name})`)
 })
 const slots3 = []
