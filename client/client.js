@@ -16,6 +16,125 @@ window.__ModuleLoader__.load({
     /** Endpoint registered by the host half. */
     const ENDPOINT = '/session-to-doc/generate'
 
+    // --- Resizable result panel -------------------------------------------
+    //
+    // The panel opens large enough to read comfortably, and can be dragged
+    // wider/taller from its right edge, bottom edge or bottom-right corner.
+    // The last size is remembered in localStorage; double-clicking the corner
+    // restores the default. Numbers here must stay in sync with the CSS
+    // defaults used by S.panel (the smoke test checks both paths).
+    const PANEL_SIZE_KEY = 'dsh-session-to-doc:panel-size'
+    const PANEL_MIN_WIDTH = 320
+    const PANEL_MIN_HEIGHT = 220
+    /** Overlay padding (24px each side) is not available to the panel. */
+    const PANEL_VIEWPORT_GUTTER = 48
+    const DEFAULT_PANEL_WIDTH = 'min(1040px, 100%)'
+    const DEFAULT_PANEL_HEIGHT = 'min(84vh, 880px)'
+
+    /** Clamp a pixel size so it always fits inside the current window. */
+    function clampPanelSize(width, height) {
+      const maxWidth = Math.max(PANEL_MIN_WIDTH, (window.innerWidth || 1280) - PANEL_VIEWPORT_GUTTER)
+      const maxHeight = Math.max(
+        PANEL_MIN_HEIGHT,
+        (window.innerHeight || 800) - PANEL_VIEWPORT_GUTTER,
+      )
+      return {
+        width: Math.min(Math.max(Math.round(width), PANEL_MIN_WIDTH), maxWidth),
+        height: Math.min(Math.max(Math.round(height), PANEL_MIN_HEIGHT), maxHeight),
+      }
+    }
+
+    function loadPanelSize() {
+      try {
+        const raw = window.localStorage.getItem(PANEL_SIZE_KEY)
+        if (!raw) return null
+        const parsed = JSON.parse(raw)
+        if (
+          !parsed ||
+          !Number.isFinite(parsed.width) ||
+          !Number.isFinite(parsed.height)
+        ) {
+          return null
+        }
+        return clampPanelSize(parsed.width, parsed.height)
+      } catch {
+        return null
+      }
+    }
+
+    function savePanelSize(size) {
+      try {
+        window.localStorage.setItem(PANEL_SIZE_KEY, JSON.stringify(size))
+      } catch {
+        // Private mode or a locked-down frame: resizing still works, it just is not remembered.
+      }
+    }
+
+    function clearPanelSize() {
+      try {
+        window.localStorage.removeItem(PANEL_SIZE_KEY)
+      } catch {
+        // Ignore storage failures; the reset below still applies to the DOM node.
+      }
+    }
+
+    /**
+     * Start a drag-resize from a pressed handle.
+     * `mode` is 'e' (width), 's' (height) or 'both' (corner).
+     */
+    function beginPanelResize(mode, event) {
+      if (typeof event.button === 'number' && event.button !== 0) return
+      const handle = event.currentTarget
+      const panel = handle === null || handle === undefined ? null : handle.parentElement
+      if (panel === null || panel === undefined) return
+      event.preventDefault()
+      event.stopPropagation()
+      const rect = panel.getBoundingClientRect()
+      const startX = event.clientX
+      const startY = event.clientY
+      const startWidth = rect.width
+      const startHeight = rect.height
+      let latest = null
+      const body = window.document ? window.document.body : null
+      const previousUserSelect = body ? body.style.userSelect : ''
+      const previousCursor = body ? body.style.cursor : ''
+      const cursor = mode === 'e' ? 'col-resize' : mode === 's' ? 'row-resize' : 'nwse-resize'
+      if (body) {
+        body.style.userSelect = 'none'
+        body.style.cursor = cursor
+      }
+      const move = (moveEvent) => {
+        const width = mode === 's' ? startWidth : startWidth + (moveEvent.clientX - startX)
+        const height = mode === 'e' ? startHeight : startHeight + (moveEvent.clientY - startY)
+        latest = clampPanelSize(width, height)
+        panel.style.width = latest.width + 'px'
+        panel.style.height = latest.height + 'px'
+      }
+      const stop = () => {
+        window.removeEventListener('pointermove', move)
+        window.removeEventListener('pointerup', stop)
+        window.removeEventListener('pointercancel', stop)
+        if (body) {
+          body.style.userSelect = previousUserSelect
+          body.style.cursor = previousCursor
+        }
+        if (latest !== null) savePanelSize(latest)
+      }
+      window.addEventListener('pointermove', move)
+      window.addEventListener('pointerup', stop)
+      window.addEventListener('pointercancel', stop)
+    }
+
+    /** Double-click on the corner: forget the saved size and go back to the default. */
+    function resetPanelSize(event) {
+      const handle = event.currentTarget
+      const panel = handle === null || handle === undefined ? null : handle.parentElement
+      if (panel === null || panel === undefined) return
+      clearPanelSize()
+      panel.style.width = DEFAULT_PANEL_WIDTH
+      panel.style.height = DEFAULT_PANEL_HEIGHT
+    }
+
     const S = {
       button: {
         display: 'inline-flex',
@@ -48,8 +167,13 @@ window.__ModuleLoader__.load({
         zIndex: 1000,
       },
       panel: {
-        width: 'min(880px, 92vw)',
+        position: 'relative',
+        width: DEFAULT_PANEL_WIDTH,
+        height: DEFAULT_PANEL_HEIGHT,
+        maxWidth: '100%',
         maxHeight: '100%',
+        minWidth: PANEL_MIN_WIDTH + 'px',
+        minHeight: PANEL_MIN_HEIGHT + 'px',
         margin: 'auto',
         display: 'flex',
         flexDirection: 'column',
@@ -83,6 +207,9 @@ window.__ModuleLoader__.load({
         flexDirection: 'column',
         flex: '1 1 auto',
         minHeight: 0,
+        // Leave the outer 6px to the right-edge resize handle so it does not
+        // sit on top of the document's vertical scrollbar.
+        marginRight: '6px',
       },
       body: {
         margin: 0,
@@ -106,6 +233,37 @@ window.__ModuleLoader__.load({
         fontSize: '12px',
         color: 'var(--dsw-alias-label-tertiary)',
         borderTop: '1px solid var(--dsw-alias-border-l2)',
+      },
+      resizeRight: {
+        position: 'absolute',
+        top: 0,
+        right: 0,
+        bottom: 0,
+        width: '6px',
+        cursor: 'col-resize',
+        touchAction: 'none',
+      },
+      resizeBottom: {
+        position: 'absolute',
+        left: 0,
+        right: '18px',
+        bottom: 0,
+        height: '6px',
+        cursor: 'row-resize',
+        touchAction: 'none',
+      },
+      resizeCorner: {
+        position: 'absolute',
+        right: 0,
+        bottom: 0,
+        width: '18px',
+        height: '18px',
+        display: 'flex',
+        alignItems: 'flex-end',
+        justifyContent: 'flex-end',
+        cursor: 'nwse-resize',
+        touchAction: 'none',
+        color: 'var(--dsw-alias-label-tertiary)',
       },
     }
 
@@ -163,13 +321,21 @@ window.__ModuleLoader__.load({
 
       const markdown = doc === null ? '' : String(doc.markdown ?? '')
       const notes = doc !== null && Array.isArray(doc.notes) ? doc.notes : []
+      const savedSize = loadPanelSize()
+      const panelStyle =
+        savedSize === null
+          ? S.panel
+          : Object.assign({}, S.panel, {
+              width: savedSize.width + 'px',
+              height: savedSize.height + 'px',
+            })
 
       return h(
         'div',
         { style: S.overlay, role: 'dialog', 'aria-modal': 'true' },
         h(
           'div',
-          { style: S.panel },
+          { style: panelStyle, 'data-std-panel': 'true' },
           h(
             'div',
             { style: S.header },
@@ -200,6 +366,45 @@ window.__ModuleLoader__.load({
                   h('pre', { style: S.body }, markdown),
                   notes.length > 0 ? h('div', { style: S.hint }, notes.join('；')) : null,
                 ),
+          h('div', {
+            style: S.resizeRight,
+            'data-std-resize': 'right',
+            title: '拖动调整窗口宽度',
+            onPointerDown: (event) => beginPanelResize('e', event),
+          }),
+          h('div', {
+            style: S.resizeBottom,
+            'data-std-resize': 'bottom',
+            title: '拖动调整窗口高度',
+            onPointerDown: (event) => beginPanelResize('s', event),
+          }),
+          h(
+            'div',
+            {
+              style: S.resizeCorner,
+              'data-std-resize': 'corner',
+              title: '拖动调整窗口大小，双击恢复默认',
+              onPointerDown: (event) => beginPanelResize('both', event),
+              onDoubleClick: resetPanelSize,
+            },
+            h(
+              'svg',
+              {
+                width: 12,
+                height: 12,
+                viewBox: '0 0 12 12',
+                'aria-hidden': 'true',
+                style: { display: 'block', pointerEvents: 'none' },
+              },
+              h('path', {
+                d: 'M11 2 L2 11 M11 6 L6 11',
+                fill: 'none',
+                stroke: 'currentColor',
+                strokeWidth: 1.3,
+                strokeLinecap: 'round',
+              }),
+            ),
+          ),
         ),
       )
     }

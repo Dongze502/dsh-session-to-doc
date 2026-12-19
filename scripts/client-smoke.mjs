@@ -96,7 +96,29 @@ const React2 = {
 }
 
 let registered2 = null
-const window2 = { __ModuleLoader__: { load: (definition) => (registered2 = definition) } }
+const store2 = new Map()
+const listeners2 = new Map()
+const window2 = {
+  __ModuleLoader__: { load: (definition) => (registered2 = definition) },
+  innerWidth: 1200,
+  innerHeight: 800,
+  localStorage: {
+    getItem: (key) => (store2.has(key) ? store2.get(key) : null),
+    setItem: (key, value) => store2.set(key, String(value)),
+    removeItem: (key) => store2.delete(key),
+  },
+  document: { body: { style: { userSelect: '', cursor: '' } } },
+  addEventListener(type, listener) {
+    if (!listeners2.has(type)) listeners2.set(type, new Set())
+    listeners2.get(type).add(listener)
+  },
+  removeEventListener(type, listener) {
+    listeners2.get(type)?.delete(listener)
+  },
+  dispatch(type, event) {
+    for (const listener of [...(listeners2.get(type) ?? [])]) listener(event)
+  },
+}
 new Function('window', source)(window2)
 const plugin2 = registered2.factory((name) => {
   if (name === 'react') return React2
@@ -116,6 +138,7 @@ plugin2.apply({
 const panel = slots2[0].factory().Component({ generate: () => Promise.resolve(LONG_DOC) })
 
 const styles = []
+const nodes = []
 const walk = (node) => {
   if (node === null || typeof node !== 'object') return
   if (Array.isArray(node)) {
@@ -129,6 +152,7 @@ const walk = (node) => {
   if (node.props !== null && node.props !== undefined && node.props.style !== undefined) {
     styles.push(node.props.style)
   }
+  if (node.props !== null && node.props !== undefined) nodes.push(node)
   for (const child of node.children ?? []) walk(child)
 }
 walk(panel)
@@ -154,5 +178,162 @@ assert.ok(
   ),
   'document body must scroll inside the panel',
 )
+
+// --- resizable panel -----------------------------------------------------------
+//
+// The panel used to open small and could not grow. It now opens wide/tall by
+// default and exposes three pointer handles: right edge, bottom edge, corner.
+const panelNode = nodes.find((node) => node.props && node.props['data-std-panel'] === 'true')
+assert.ok(panelNode, 'the result panel must be marked with data-std-panel')
+assert.equal(panelNode.props.style.position, 'relative', 'resize handles need a positioned panel')
+assert.equal(panelNode.props.style.width, 'min(1040px, 100%)', 'default panel width should be generous')
+assert.equal(panelNode.props.style.height, 'min(84vh, 880px)', 'default panel height should be generous')
+assert.equal(panelNode.props.style.maxWidth, '100%')
+assert.equal(panelNode.props.style.maxHeight, '100%')
+assert.equal(panelNode.props.style.minWidth, '320px')
+assert.equal(panelNode.props.style.minHeight, '220px')
+assert.ok(
+  styles.some((style) => style.marginRight === '6px' && style.display === 'flex'),
+  'document body must leave the right edge free for the width handle',
+)
+
+const handleOf = (name) => nodes.find((node) => node.props && node.props['data-std-resize'] === name)
+for (const [name, cursor] of [
+  ['right', 'col-resize'],
+  ['bottom', 'row-resize'],
+  ['corner', 'nwse-resize'],
+]) {
+  const handle = handleOf(name)
+  assert.ok(handle, `missing ${name} resize handle`)
+  assert.equal(handle.props.style.cursor, cursor)
+  assert.equal(handle.props.style.position, 'absolute')
+  assert.equal(typeof handle.props.onPointerDown, 'function')
+}
+
+const press = (handle, panel, x, y) => {
+  assert.equal(typeof handle.props.onPointerDown, 'function')
+  handle.props.onPointerDown({
+    button: 0,
+    clientX: x,
+    clientY: y,
+    currentTarget: { parentElement: panel },
+    preventDefault() {},
+    stopPropagation() {},
+  })
+}
+
+// Corner drag changes both dimensions, tracks the pointer 1:1, clamps to the
+// viewport (1200x800 -> 1152x752) and to the minimum (320x220), and persists
+// the last size in localStorage.
+const cornerPanel = {
+  style: {},
+  getBoundingClientRect: () => ({ width: 600, height: 500 }),
+}
+press(handleOf('corner'), cornerPanel, 100, 100)
+assert.equal(window2.document.body.style.userSelect, 'none', 'text selection must be disabled while dragging')
+assert.equal(window2.document.body.style.cursor, 'nwse-resize')
+window2.dispatch('pointermove', { clientX: 250, clientY: 180 })
+assert.equal(cornerPanel.style.width, '750px')
+assert.equal(cornerPanel.style.height, '580px')
+window2.dispatch('pointermove', { clientX: 5000, clientY: 5000 })
+assert.equal(cornerPanel.style.width, '1152px', 'width must clamp to viewport - overlay padding')
+assert.equal(cornerPanel.style.height, '752px', 'height must clamp to viewport - overlay padding')
+window2.dispatch('pointermove', { clientX: -5000, clientY: -5000 })
+assert.equal(cornerPanel.style.width, '320px', 'width must not drop below its minimum')
+assert.equal(cornerPanel.style.height, '220px', 'height must not drop below its minimum')
+window2.dispatch('pointerup', {})
+assert.equal((listeners2.get('pointermove') ?? new Set()).size, 0, 'pointermove listener must be removed on pointerup')
+assert.equal(window2.document.body.style.userSelect, '', 'text selection must be restored')
+assert.equal(window2.document.body.style.cursor, '')
+assert.deepEqual(JSON.parse(store2.get('dsh-session-to-doc:panel-size')), { width: 320, height: 220 })
+
+// The right handle only changes width, the bottom handle only changes height.
+const rightPanel = { style: {}, getBoundingClientRect: () => ({ width: 600, height: 500 }) }
+press(handleOf('right'), rightPanel, 0, 0)
+window2.dispatch('pointermove', { clientX: 90, clientY: 999 })
+assert.equal(rightPanel.style.width, '690px')
+assert.equal(rightPanel.style.height, '500px')
+window2.dispatch('pointerup', {})
+
+const bottomPanel = { style: {}, getBoundingClientRect: () => ({ width: 600, height: 500 }) }
+press(handleOf('bottom'), bottomPanel, 0, 0)
+window2.dispatch('pointermove', { clientX: 999, clientY: 70 })
+assert.equal(bottomPanel.style.width, '600px')
+assert.equal(bottomPanel.style.height, '570px')
+window2.dispatch('pointerup', {})
+
+// A saved size is restored on the next render (and clamped to the viewport).
+const store3 = new Map([['dsh-session-to-doc:panel-size', JSON.stringify({ width: 700, height: 500 })]])
+const window3 = {
+  __ModuleLoader__: { load: (definition) => (registered3 = definition) },
+  innerWidth: 1200,
+  innerHeight: 800,
+  localStorage: {
+    getItem: (key) => (store3.has(key) ? store3.get(key) : null),
+    setItem: (key, value) => store3.set(key, String(value)),
+    removeItem: (key) => store3.delete(key),
+  },
+}
+let registered3 = null
+new Function('window', source)(window3)
+const sequence3 = [
+  [true, noop],
+  [false, noop],
+  [null, noop],
+  [LONG_DOC, noop],
+  [null, noop],
+  [false, noop],
+]
+let cursor3 = 0
+const React3 = {
+  createElement: h,
+  Fragment: React.Fragment,
+  useState: (initial) => sequence3[cursor3++] ?? [initial, noop],
+  useEffect: () => {},
+}
+const plugin3 = registered3.factory((name) => {
+  if (name === 'react') return React3
+  throw new Error(`unexpected require(${name})`)
+})
+const slots3 = []
+plugin3.apply({
+  slots: {
+    inject(name, factory) {
+      slots3.push({ name, factory })
+      return () => {}
+    },
+    register: (entry, Component) => ({ entry, Component }),
+  },
+  effect: (factory) => factory(),
+})
+const pending3 = slots3[0].factory().Component({ generate: () => Promise.resolve(LONG_DOC) })
+const panels3 = []
+let corner3 = null
+const walk3 = (node) => {
+  if (node === null || typeof node !== 'object') return
+  if (Array.isArray(node)) {
+    node.forEach(walk3)
+    return
+  }
+  if (typeof node.type === 'function') {
+    walk3(node.type(node.props ?? {}))
+    return
+  }
+  if (node.props && node.props['data-std-panel'] === 'true') panels3.push(node)
+  if (node.props && node.props['data-std-resize'] === 'corner') corner3 = node
+  for (const child of node.children ?? []) walk3(child)
+}
+walk3(pending3)
+assert.equal(panels3.length, 1)
+assert.equal(panels3[0].props.style.width, '700px', 'saved width must be restored')
+assert.equal(panels3[0].props.style.height, '500px', 'saved height must be restored')
+
+// Double-clicking the corner forgets the saved size and restores the default.
+assert.ok(corner3, 'corner handle must be present in the saved-size render')
+const resetPanel = { style: { width: '700px', height: '500px' } }
+corner3.props.onDoubleClick({ currentTarget: { parentElement: resetPanel } })
+assert.equal(resetPanel.style.width, 'min(1040px, 100%)')
+assert.equal(resetPanel.style.height, 'min(84vh, 880px)')
+assert.equal(store3.has('dsh-session-to-doc:panel-size'), false, 'double-click clears the saved size')
 
 console.log('client half smoke test: OK')
