@@ -9,6 +9,8 @@
 
 适合这些场景：**把讨论整理成交付文档**、从长对话里**导出 Markdown 存档**、把一次**需求评审 / 会议纪要**变成有章节的稿子、给对话生成**可跳转的目录（TOC、大纲）**。如果你的会话经常“先聊 A、岔到 B、又回 A”，这个插件会按主题合并，而不是按时间铺开。
 
+> **有想要的功能？** 欢迎[开 Issue](https://github.com/Dongze502/dsh-session-to-doc/issues/new/choose)（bug、建议、定制都行）。也接受 **DSH 插件小定制与工作流咨询**：只有周末处理、不接急单，小改 ¥200–500 起；范围、流程和常见问题见 **[docs/CUSTOM.md](docs/CUSTOM.md)**。
+
 ![输入框下方的「整理成文档」按钮](assets/screenshot-1.png)
 
 ![整理结果：带 TOC 的 Markdown 文档](assets/screenshot-2.png)
