@@ -210,7 +210,7 @@ assert.ok(panelNode, 'the result panel must be marked with data-std-panel')
 assert.equal(panelNode.props.style.position, 'relative', 'resize handles need a positioned panel')
 assert.equal(panelNode.props.style.width, 'calc(100vw - 8px)', 'default panel width should fill the window')
 assert.equal(panelNode.props.style.height, 'calc(100vh - 8px)', 'default panel height should fill the window')
-assert.equal(panelNode.props['data-std-version'], '0.2.6', 'panel exposes the client version for verification')
+assert.equal(panelNode.props['data-std-version'], '0.3.0', 'panel exposes the client version for verification')
 
 // --- reader comfort: visible version, font controls, footer hint ---------------
 const bodyNode = nodes.find((node) => node.props && node.props['data-std-body'] === 'true')

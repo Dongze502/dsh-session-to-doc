@@ -55,7 +55,7 @@ window.__ModuleLoader__.load({
     // defaults used by S.panel (the smoke test checks both paths).
     const PANEL_SIZE_KEY = 'dsh-session-to-doc:panel-size'
     const FONT_SIZE_KEY = 'dsh-session-to-doc:font-size'
-    const CLIENT_VERSION = '0.2.6'
+    const CLIENT_VERSION = '0.3.0'
     const PANEL_MIN_WIDTH = 320
     const PANEL_MIN_HEIGHT = 220
     const FONT_MIN = 10

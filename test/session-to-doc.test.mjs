@@ -105,7 +105,7 @@ function createHarness({ messages, replies, defaultSelection = true }) {
         .map((block) => block.text)
         .join('\n')
       calls.push({ provider: options.provider, model: options.model, prompt })
-      const reply = replies[calls.length - 1]
+      const reply = typeof replies === 'function' ? replies(prompt, calls.length - 1) : replies[calls.length - 1]
       if (reply === undefined) {
         throw new Error(`unexpected model call #${calls.length}`)
       }
@@ -200,27 +200,26 @@ function interleavedMessages() {
 
 const OUTLINE_JSON = JSON.stringify({
   outline: [
-    { title: '向量数据库选型结论', level: 1, budget: 300 },
-    { title: '团队排期安排', level: 1, budget: 200 },
-    { title: '监控告警治理', level: 1, budget: 240 },
+    { title: '向量数据库选型结论', level: 1, budget: 300, evidence: [1, 2, 5, 6] },
+    { title: '团队排期安排', level: 1, budget: 200, evidence: [3, 4] },
+    { title: '监控告警治理', level: 1, budget: 240, evidence: [7, 8] },
   ],
 })
 
-const FILLED_BODY = `# 向量数据库选型结论
+// Fragment ids: 1=user A1, 2=assistant A1, 3=user B, 4=assistant B,
+// 5=user A2, 6=assistant A2, 7=user C, 8=assistant C.
+// Leaves are filled one at a time, each from its own evidence fragments only.
+const LEAF_A_TEXT = `A1-SENTINEL 最终结论是选择 Qdrant：复杂过滤表达能力强、单二进制部署、团队无需专职运维。两千万条数据、QPS 300 的规模下单节点可以覆盖，后续通过增加副本来扩容。
 
-A1-SENTINEL 最终结论是选择 Qdrant：复杂过滤表达能力强、单二进制部署、团队无需专职运维。两千万条数据、QPS 300 的规模下单节点可以覆盖，后续通过增加副本来扩容。
+A2-SENTINEL 压测验收指标定为 p95 延迟 50ms、召回率 0.92；如果 Qdrant 在复杂过滤下达不到该指标，则回退评估 pgvector 加分区表方案。`
 
-# 团队排期安排
+const LEAF_B_TEXT =
+  'B-SENTINEL 两周一个迭代：第一周一人做接口联调与迁移脚本，两人收尾旧项目；第二周三人并行，分别负责压测、灰度回滚和监控接入。'
 
-B-SENTINEL 两周一个迭代：第一周一人做接口联调与迁移脚本，两人收尾旧项目；第二周三人并行，分别负责压测、灰度回滚和监控接入。
+const LEAF_C_TEXT =
+  'C-SENTINEL 告警按 SLO 分级，只有影响可用性和延迟目标的规则升级为电话告警；删除无负责人、无处置历史的规则，每条告警补充处置链接，目标每周告警从 400 条降到 50 条以内。'
 
-# 向量数据库选型结论
-
-A2-SENTINEL 压测验收指标定为 p95 延迟 50ms、召回率 0.92；如果 Qdrant 在复杂过滤下达不到该指标，则回退评估 pgvector 加分区表方案。
-
-# 监控告警治理
-
-C-SENTINEL 告警按 SLO 分级，只有影响可用性和延迟目标的规则升级为电话告警；删除无负责人、无处置历史的规则，每条告警补充处置链接，目标每周告警从 400 条降到 50 条以内。`
+const DEFAULT_REPLIES = [OUTLINE_JSON, LEAF_A_TEXT, LEAF_B_TEXT, LEAF_C_TEXT]
 
 function headingLines(markdown) {
   return parseMarkdownDocument(markdown).sections
@@ -233,7 +232,7 @@ function headingLines(markdown) {
 test('plugin declares its injected services and registers one tool', () => {
   assert.deepEqual([...inject].sort(), ['llm', 'sessions', 'tools'])
 
-  const harness = createHarness({ messages: interleavedMessages(), replies: [OUTLINE_JSON, FILLED_BODY] })
+  const harness = createHarness({ messages: interleavedMessages(), replies: DEFAULT_REPLIES })
   assert.equal(harness.definition.name, 'session_to_doc')
   assert.equal(harness.definition.description, DESCRIPTION)
 
@@ -246,7 +245,7 @@ test('plugin declares its injected services and registers one tool', () => {
 })
 
 test('render projects the Markdown string as one text block', async () => {
-  const harness = createHarness({ messages: interleavedMessages(), replies: [OUTLINE_JSON, FILLED_BODY] })
+  const harness = createHarness({ messages: interleavedMessages(), replies: DEFAULT_REPLIES })
   const value = await harness.run()
   const blocks = harness.render({}, value)
 
@@ -258,7 +257,7 @@ test('render projects the Markdown string as one text block', async () => {
 // ---------------------------------------------------------------------------
 
 test('planning prompt demands clustering, merging and statement-style titles', async () => {
-  const harness = createHarness({ messages: interleavedMessages(), replies: [OUTLINE_JSON, FILLED_BODY] })
+  const harness = createHarness({ messages: interleavedMessages(), replies: DEFAULT_REPLIES })
   await harness.run()
 
   const planPrompt = harness.calls[0].prompt
@@ -281,7 +280,7 @@ test('planning prompt demands clustering, merging and statement-style titles', a
 })
 
 test('sections follow the outline, not the conversation timeline', async () => {
-  const harness = createHarness({ messages: interleavedMessages(), replies: [OUTLINE_JSON, FILLED_BODY] })
+  const harness = createHarness({ messages: interleavedMessages(), replies: DEFAULT_REPLIES })
   const value = await harness.run()
 
   assert.deepEqual(value.outline, [
@@ -321,7 +320,7 @@ test('sections follow the outline, not the conversation timeline', async () => {
 
 test('repeated headings are merged silently, because merging is the designed shape', async () => {
   const outlineRow = JSON.stringify({
-    outline: [{ title: '向量数据库选型结论', level: 1, budget: 300 }],
+    outline: [{ title: '向量数据库选型结论', level: 1, budget: 300, evidence: [1, 2, 5, 6] }],
   })
   const body = `# 向量数据库选型结论\n\n第一段。\n\n# 向量数据库选型结论\n\n第二段。`
   const harness = createHarness({ messages: interleavedMessages(), replies: [outlineRow, body] })
@@ -338,7 +337,7 @@ test('repeated headings are merged silently, because merging is the designed sha
 // ---------------------------------------------------------------------------
 
 test('TOC anchors are GitHub-style, nested, and precede the body', async () => {
-  const harness = createHarness({ messages: interleavedMessages(), replies: [OUTLINE_JSON, FILLED_BODY] })
+  const harness = createHarness({ messages: interleavedMessages(), replies: DEFAULT_REPLIES })
   const value = await harness.run()
 
   assert.equal(
@@ -367,30 +366,15 @@ test('TOC nests by heading level and de-duplicates anchors with -1/-2 suffixes',
   const outline = JSON.stringify({
     outline: [
       { title: '总览', level: 1, budget: 120 },
-      { title: '预算口径', level: 2, budget: 120 },
-      { title: '排期口径', level: 2, budget: 120 },
-      { title: '风险', level: 1, budget: 120 },
+      { title: '预算口径', level: 2, budget: 120, evidence: [1] },
+      { title: '排期口径', level: 2, budget: 120, evidence: [3] },
+      { title: '风险', level: 1, budget: 120, evidence: [7] },
     ],
   })
-  const body = [
-    '# 总览',
-    '',
-    '总览正文。',
-    '',
-    '## 预算口径',
-    '',
-    '预算正文。',
-    '',
-    '## 排期口径',
-    '',
-    '排期正文。',
-    '',
-    '# 风险',
-    '',
-    '风险正文。',
-  ].join('\n')
-
-  const harness = createHarness({ messages: interleavedMessages(), replies: [outline, body] })
+  const harness = createHarness({
+    messages: interleavedMessages(),
+    replies: [outline, '预算正文。', '排期正文。', '风险正文。'],
+  })
   const value = await harness.run()
 
   assert.equal(
@@ -472,28 +456,26 @@ test('a thin session returns an explanatory value without calling the model', as
 })
 
 test('a missing section still returns a value and is flagged', async () => {
-  const body = [
-    '# 向量数据库选型结论',
-    '',
-    '选型正文。',
-    '',
-    '# 监控告警治理',
-    '',
-    '告警正文。',
-  ].join('\n')
-  const harness = createHarness({ messages: interleavedMessages(), replies: [OUTLINE_JSON, body] })
+  const harness = createHarness({
+    messages: interleavedMessages(),
+    replies: [OUTLINE_JSON, LEAF_A_TEXT, '', LEAF_C_TEXT],
+  })
   const value = await harness.run()
 
   assert.equal(value.outline.length, 3)
   assert.ok(value.markdown.includes(`# 团队排期安排\n\n${INSUFFICIENT}`))
   assert.ok(value.notes.some((note) => note.includes('团队排期安排')))
+  assert.equal(harness.calls.length, 1 + 3)
   const titles = headingLines(value.markdown).map((section) => section.title)
   assert.deepEqual(titles, ['向量数据库选型结论', '团队排期安排', '监控告警治理'])
 })
 
 test('extra sections outside the outline are appended and reported', async () => {
-  const body = `${FILLED_BODY}\n\n## 附录：未列入大纲的讨论\n\n额外内容。`
-  const harness = createHarness({ messages: interleavedMessages(), replies: [OUTLINE_JSON, body] })
+  const withAppendix = `${LEAF_C_TEXT}\n\n## 附录：未列入大纲的讨论\n\n额外内容。`
+  const harness = createHarness({
+    messages: interleavedMessages(),
+    replies: [OUTLINE_JSON, LEAF_A_TEXT, LEAF_B_TEXT, withAppendix],
+  })
   const value = await harness.run()
 
   assert.match(value.markdown, /## 附录：未列入大纲的讨论/)
@@ -507,13 +489,13 @@ test('extra sections outside the outline are appended and reported', async () =>
 test('maxSectionBudget caps every planned section', async () => {
   const expensiveOutline = JSON.stringify({
     outline: [
-      { title: '向量数据库选型结论', level: 1, budget: 5000 },
-      { title: '团队排期安排', level: 1, budget: 3000 },
+      { title: '向量数据库选型结论', level: 1, budget: 5000, evidence: [1, 2, 5, 6] },
+      { title: '团队排期安排', level: 1, budget: 3000, evidence: [3, 4] },
     ],
   })
   const harness = createHarness({
     messages: interleavedMessages(),
-    replies: [expensiveOutline, FILLED_BODY],
+    replies: [expensiveOutline, LEAF_A_TEXT, LEAF_B_TEXT],
   })
   const value = await harness.run({ maxSectionBudget: 400 })
 
@@ -532,7 +514,7 @@ test('detailLevel changes the budget guidance in the planning prompt', async () 
   ]) {
     const harness = createHarness({
       messages: interleavedMessages(),
-      replies: [OUTLINE_JSON, FILLED_BODY],
+      replies: DEFAULT_REPLIES,
     })
     await harness.run({ detailLevel, includeToc: false })
     assert.match(harness.calls[0].prompt, marker)
@@ -604,17 +586,18 @@ test('the compiled bundle has no runtime @deepseek-ai import', async () => {
 test('malformed planning JSON is retried once', async () => {
   const harness = createHarness({
     messages: interleavedMessages(),
-    replies: ['抱歉，我先解释一下思路：应该按主题分组。', OUTLINE_JSON, FILLED_BODY],
+    replies: ['抱歉，我先解释一下思路：应该按主题分组。', ...DEFAULT_REPLIES],
   })
   const value = await harness.run()
 
-  assert.equal(harness.calls.length, 3)
+  assert.equal(harness.calls.length, 5)
   assert.match(harness.calls[1].prompt, /不是合法 JSON/)
   assert.equal(value.outline.length, 3)
 })
 
 test('planning JSON inside a code fence is accepted', async () => {
-  const fenced = '```json\n{"outline":[{"title":"向量数据库选型结论","level":1,"budget":300}]}\n```'
+  const fenced =
+    '```json\n{"outline":[{"title":"向量数据库选型结论","level":1,"budget":300,"evidence":[1,2,5,6]}]}\n```'
   const body = '# 向量数据库选型结论\n\n正文。'
   const harness = createHarness({ messages: interleavedMessages(), replies: [fenced, body] })
   const value = await harness.run()
@@ -625,7 +608,7 @@ test('planning JSON inside a code fence is accepted', async () => {
 test('model fallback uses the first registered provider when no default is configured', async () => {
   const harness = createHarness({
     messages: interleavedMessages(),
-    replies: [OUTLINE_JSON, FILLED_BODY],
+    replies: DEFAULT_REPLIES,
     defaultSelection: false,
   })
   await harness.run()
@@ -655,7 +638,7 @@ test('reasoning blocks and tool messages never reach the transcript', async () =
       '那么优先看单二进制部署和过滤表达力：Qdrant 与 pgvector 的组件数最少。若复杂过滤下 p95 延迟超过 50ms，再评估分片方案。',
     ),
   ]
-  const harness = createHarness({ messages, replies: [OUTLINE_JSON, FILLED_BODY] })
+  const harness = createHarness({ messages, replies: DEFAULT_REPLIES })
   await harness.run()
 
   const prompt = harness.calls[0].prompt
@@ -665,7 +648,7 @@ test('reasoning blocks and tool messages never reach the transcript', async () =
 })
 
 test('includeToc=false returns the same toc field without embedding it', async () => {
-  const harness = createHarness({ messages: interleavedMessages(), replies: [OUTLINE_JSON, FILLED_BODY] })
+  const harness = createHarness({ messages: interleavedMessages(), replies: DEFAULT_REPLIES })
   const value = await harness.run({ includeToc: false })
 
   assert.match(value.toc, /^- \[向量数据库选型结论\]\(#向量数据库选型结论\)$/m)
@@ -712,7 +695,7 @@ test('planning JSON that never parses degrades instead of throwing', async () =>
   )
 })
 
-test('an oversized transcript is truncated and reports how much was dropped', async () => {
+test('a long session is digested chunk by chunk instead of dropping its middle', async () => {
   const filler = '这是一段用于撑长会话的填充内容，讨论了很多无关细节。'.repeat(3000)
   const messages = [
     userMessage(`先看这段长背景：${filler}`),
@@ -720,15 +703,157 @@ test('an oversized transcript is truncated and reports how much was dropped', as
     userMessage('给个结论。'),
     assistantMessage('结论是 Qdrant。'),
   ]
-  const harness = createHarness({ messages, replies: [OUTLINE_JSON, FILLED_BODY] })
+  const digestPrompts = []
+  const dispatcher = (prompt) => {
+    if (prompt.includes('"topics"')) {
+      const ids = [...new Set([...prompt.matchAll(/\[片段 (\d+) · /g)].map((match) => Number(match[1])))]
+      digestPrompts.push(prompt)
+      return JSON.stringify({
+        topics: ids.map((id) => ({
+          title: `长对话主题素材·第${id}片段`,
+          facts: [`DIGEST-FACT-${id} 关键事实`],
+          fragments: [id],
+        })),
+      })
+    }
+    if (prompt.includes('{ outline: [{ title, level, budget, evidence }] }')) {
+      const ids = [
+        ...new Set(
+          [...prompt.matchAll(/片段：([\d、]+)/g)].flatMap((match) => match[1].split('、').map(Number)),
+        ),
+      ]
+      return JSON.stringify({
+        outline: [
+          { title: '长对话背景的总体要点', level: 1, budget: 300, evidence: ids.slice(0, 2) },
+          { title: '向量数据库选型结论', level: 1, budget: 300, evidence: ids.slice(-2) },
+        ],
+      })
+    }
+    if (prompt.includes('目标章节：向量数据库选型结论')) return 'DIGEST-LEAF 结论是 Qdrant。'
+    return 'DIGEST-LEAF 背景要点。'
+  }
+  const harness = createHarness({ messages, replies: dispatcher })
   const value = await harness.run()
 
-  const truncationNote = value.notes.find((note) => note.includes('会话过长'))
-  assert.ok(truncationNote, 'truncation must be reported in notes')
-  const sizes = /会话过长（(\d+) 字），已裁剪中间 (\d+) 字/.exec(truncationNote)
-  assert.ok(sizes, `unexpected note text: ${truncationNote}`)
-  assert.ok(Number(sizes[1]) > 60_000)
-  assert.ok(Number(sizes[2]) > 0)
+  assert.ok(digestPrompts.length >= 2, 'the long transcript must be split into several digest chunks')
+  for (const prompt of digestPrompts) {
+    assert.ok(prompt.length < 16_000, `digest prompt too long: ${prompt.length}`)
+  }
+  const seen = new Set()
+  for (const prompt of digestPrompts) {
+    for (const match of prompt.matchAll(/\[片段 (\d+) · /g)) seen.add(Number(match[1]))
+  }
+  assert.ok(seen.size >= 10, `expected every fragment to be digested, saw ${seen.size}`)
+  assert.ok(value.notes.some((note) => note.includes('提炼主题素材')))
+  assert.ok(value.notes.some((note) => note.includes('原文未截断')))
+  assert.ok(!value.notes.some((note) => note.includes('裁剪')))
+  assert.match(value.markdown, /DIGEST-LEAF/)
+  assert.equal(harness.calls.length, digestPrompts.length + 1 + 2)
+  const plannerCall = harness.calls[digestPrompts.length]
+  assert.ok(plannerCall.prompt.includes('DIGEST-FACT-'))
+  assert.ok(!plannerCall.prompt.includes('无关细节'.repeat(500)))
+})
+
+test('DSH system reminders are stripped from user input before planning', async () => {
+  const reminder =
+    '<system-reminder>\n这是运行时注入的提醒，不应该进入文档。SENTINEL-REMINDER\n</system-reminder>'
+  const messages = interleavedMessages()
+  messages[0] = {
+    ...messages[0],
+    content: [{ type: 'text', text: `${reminder}\n${messages[0].content[0].text}` }],
+  }
+  const harness = createHarness({ messages, replies: DEFAULT_REPLIES })
+  const value = await harness.run()
+
+  assert.ok(!harness.calls[0].prompt.includes('SENTINEL-REMINDER'))
+  assert.ok(value.notes.some((note) => note.includes('已忽略 1 条系统注入提醒')))
+  assert.ok(value.markdown.includes('A1-SENTINEL'))
+  // Stripping changes neither fragment ids nor the planner's evidence references.
+  assert.ok(harness.calls[1].prompt.includes('先帮我把选型标准定下来'))
+})
+
+test('an outline that fails the quality self-check is sent back once for repair', async () => {
+  const poor = JSON.stringify({
+    outline: [
+      { title: '用户询问了向量数据库选型', level: 1, budget: 300 },
+      { title: '团队排期安排', level: 1, budget: 200, evidence: [3, 4] },
+      { title: '监控告警治理', level: 1, budget: 240, evidence: [7, 8] },
+    ],
+  })
+  const harness = createHarness({ messages: interleavedMessages(), replies: [poor, ...DEFAULT_REPLIES] })
+  const value = await harness.run()
+
+  assert.match(harness.calls[1].prompt, /上一次大纲未通过质量自检/)
+  assert.match(harness.calls[1].prompt, /元描述/)
+  assert.match(harness.calls[1].prompt, /缺少 evidence/)
+  assert.equal(harness.calls.length, 5)
+  assert.equal(value.notes, undefined)
+  assert.equal(value.outline[0].title, '向量数据库选型结论')
+})
+
+test('an outline still failing after one repair is returned with its issues in notes', async () => {
+  const stillBad = JSON.stringify({
+    outline: [
+      { title: '为什么选择 Qdrant？', level: 1, budget: 300, evidence: [1, 2, 5, 6] },
+      { title: '团队排期安排', level: 1, budget: 200, evidence: [3, 4] },
+      { title: '监控告警治理', level: 1, budget: 240, evidence: [7, 8] },
+    ],
+  })
+  const harness = createHarness({
+    messages: interleavedMessages(),
+    replies: [stillBad, stillBad, ...DEFAULT_REPLIES],
+  })
+  const value = await harness.run()
+
+  assert.equal(harness.calls.length, 5)
+  assert.ok(value.notes.some((note) => note.includes('大纲质检')))
+  assert.ok(value.notes.some((note) => note.includes('疑问句式')))
+  assert.equal(value.outline.length, 3)
+})
+
+test('each leaf is written from its own evidence fragments only', async () => {
+  const harness = createHarness({ messages: interleavedMessages(), replies: DEFAULT_REPLIES })
+  const value = await harness.run()
+
+  const promptA = harness.calls[1].prompt
+  const promptB = harness.calls[2].prompt
+  assert.match(promptA, /目标章节：向量数据库选型结论/)
+  assert.ok(promptA.includes('两千万条'))
+  assert.ok(!promptA.includes('两个人还在做上一个项目的收尾'))
+  assert.match(promptB, /目标章节：团队排期安排/)
+  assert.ok(promptB.includes('两个人还在做上一个项目的收尾'))
+  assert.ok(!promptB.includes('两千万条'))
+  assert.ok(!promptA.includes('B-SENTINEL'))
+  for (const entry of value.outline) {
+    assert.deepEqual(Object.keys(entry).sort(), ['budget', 'level', 'title'])
+  }
+})
+
+test('a leaf that exceeds its budget is reported in notes', async () => {
+  const longLeaf = '超'.repeat(400)
+  const harness = createHarness({
+    messages: interleavedMessages(),
+    replies: [OUTLINE_JSON, longLeaf, LEAF_B_TEXT, LEAF_C_TEXT],
+  })
+  const value = await harness.run()
+
+  assert.ok(value.notes.some((note) => note.includes('向量数据库选型结论') && note.includes('超过预算')))
+  assert.ok(value.markdown.includes(longLeaf))
+})
+
+test('auditOutline flags meta titles, missing evidence, unknown ids and split topics', () => {
+  const issues = internals.auditOutline(
+    [
+      { title: '用户询问了向量数据库选型', level: 1, budget: 300 },
+      { title: '部署预算安排', level: 1, budget: 300, evidence: [3, 99] },
+      { title: '预算安排部署', level: 1, budget: 300, evidence: [4] },
+    ],
+    [1, 2, 3, 4],
+  )
+  assert.ok(issues.some((issue) => issue.includes('元描述')))
+  assert.ok(issues.some((issue) => issue.includes('缺少 evidence')))
+  assert.ok(issues.some((issue) => issue.includes('99')))
+  assert.ok(issues.some((issue) => issue.includes('同一主题')))
 })
 
 test('TOC skips ~~~ fences and four-space indented code blocks', () => {
@@ -850,7 +975,7 @@ test('the Web endpoint refuses non-POST, foreign hosts and broken bodies', async
 test('the Web endpoint returns the canonical document for a session id', async () => {
   const harness = createHarness({
     messages: interleavedMessages(),
-    replies: [OUTLINE_JSON, FILLED_BODY],
+    replies: DEFAULT_REPLIES,
   })
   const result = await invoke(createRouteHandler(harness.ctx), {
     body: JSON.stringify({ sessionId: 'session-1' }),
